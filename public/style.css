@@ -318,3 +318,48 @@ input[type=radio] {
 .posto1 .coppa { color: #d4a017; width: 4rem; height: 4rem; }
 .posto2 .coppa { color: #9aa0a6; }
 .posto3 .coppa { color: #b0713a; }
+
+/* ---------- Menu a tre sezioni ---------- */
+.gruppo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--bordo);
+  border-radius: 8px;
+}
+
+.gruppo h2 {
+  margin: 0;
+}
+
+/* il riquadro c'è già: niente bordo attorno alla durata */
+.gruppo fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+#menu hr {
+  width: 100%;
+  margin: 0.25rem 0;
+  border: 0;
+  border-top: 1px solid var(--bordo);
+}
+
+/* ---------- Righe della classifica ---------- */
+#classifica li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#classifica .punti {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}

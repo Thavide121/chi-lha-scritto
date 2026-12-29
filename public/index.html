@@ -13,17 +13,31 @@
 
   <!-- schermata 1: menu principale -->
   <section id="menu">
-    <input type="text" id="nome" maxlength="20" placeholder="Il tuo nome">
-    <fieldset>
-      <legend>Durata della partita (messaggi)</legend>
-      <label><input type="radio" name="durata" value="10" checked> 10</label>
-      <label><input type="radio" name="durata" value="15"> 15</label>
-      <label><input type="radio" name="durata" value="20"> 20</label>
-    </fieldset>
-    <button id="crea">Crea una stanza</button>
-    <p>Oppure entra con un codice:</p>
-    <input type="text" id="codice" maxlength="4" placeholder="Codice stanza">
-    <button id="entra">Entra</button>
+    <div class="gruppo">
+      <h2>Il tuo nome</h2>
+      <input type="text" id="nome" maxlength="20" placeholder="Il tuo nome" aria-label="Il tuo nome">
+    </div>
+
+    <hr>
+
+    <div class="gruppo">
+      <h2>Crea partita</h2>
+      <fieldset>
+        <legend>Durata (messaggi)</legend>
+        <label><input type="radio" name="durata" value="10" checked> 10</label>
+        <label><input type="radio" name="durata" value="15"> 15</label>
+        <label><input type="radio" name="durata" value="20"> 20</label>
+      </fieldset>
+      <button id="crea">Crea una stanza</button>
+    </div>
+
+    <hr>
+
+    <div class="gruppo">
+      <h2>Entra in una stanza</h2>
+      <input type="text" id="codice" maxlength="4" placeholder="Codice stanza" aria-label="Codice stanza">
+      <button id="entra">Entra</button>
+    </div>
   </section>
 
   <!-- schermata 2: la stanza -->

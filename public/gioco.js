@@ -137,14 +137,24 @@ function disegnaOpzioni(turno) {
 
 function disegnaClassifica(classifica, turno) {
   const righe = classifica.map(giocatore => {
-    let testo = `${giocatore.nome}: ${giocatore.punti} punti`;
-    if (turno?.aperto && giocatore.haVotato) testo += ' (ha votato)';
-    if (turno && !turno.aperto && giocatore.guadagno) testo += ` (+${giocatore.guadagno})`;
-    if (giocatore.streak >= 2) testo += ` 🔥${giocatore.streak}`;
-    if (!giocatore.online) testo += ' (disconnesso)';
+    // a sinistra: nome e stato
+    let nome = giocatore.nome;
+    if (giocatore.streak >= 2) nome += ` 🔥${giocatore.streak}`;
+    if (turno?.aperto && giocatore.haVotato) nome += ' ✓';
+    if (!giocatore.online) nome += ' (disconnesso)';
+
+    // a destra: punti, più quelli appena guadagnati
+    let punti = `${giocatore.punti} punti`;
+    if (turno && !turno.aperto && giocatore.guadagno) punti = `+${giocatore.guadagno} · ${punti}`;
+
+    const colonnaNome = document.createElement('span');
+    colonnaNome.textContent = nome;
+    const colonnaPunti = document.createElement('span');
+    colonnaPunti.className = 'punti';
+    colonnaPunti.textContent = punti;
 
     const riga = document.createElement('li');
-    riga.textContent = testo;
+    riga.append(colonnaNome, colonnaPunti);
     return riga;
   });
   $('classifica').replaceChildren(...righe);
