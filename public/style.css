@@ -140,7 +140,8 @@ input[type=text] {
   border-color: var(--bordo);
 }
 
-#esci {
+#esci,
+#esciDialog {
   margin-top: 0.5rem;
   background: none;
   border: 0;
@@ -207,3 +208,113 @@ button:focus-visible {
   padding: 0.4rem 0;
   border-top: 1px solid var(--bordo);
 }
+
+/* ---------- Finestra della soluzione ---------- */
+dialog {
+  width: min(20rem, 90vw);
+  padding: 1.5rem;
+  border: 1px solid var(--bordo);
+  border-radius: 10px;
+  background: var(--scheda);
+  color: var(--testo);
+  text-align: center;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+dialog button {
+  display: block;
+  margin: 1rem auto 0;
+}
+
+#soluzione {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+#attesa {
+  margin-top: 0.75rem;
+  color: var(--grigio);
+}
+
+/* ---------- Durata ---------- */
+fieldset {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 1.25rem;
+  border: 1px solid var(--bordo);
+  border-radius: 6px;
+}
+
+legend {
+  color: var(--grigio);
+  font-size: 0.85rem;
+}
+
+input[type=radio] {
+  accent-color: var(--accento);
+}
+
+/* ---------- Podio ---------- */
+#finale {
+  width: 100%;
+}
+
+#miaPosizione {
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+/* allineati in basso: l'altezza della base fa la differenza */
+#podio {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+
+.gradino {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gradino span {
+  color: var(--grigio);
+  font-size: 0.8rem;
+}
+
+.base {
+  width: 100%;
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-radius: 6px 6px 0 0;
+  background: var(--bordo);
+  font-weight: 600;
+}
+
+/* primo al centro, secondo a sinistra, terzo a destra */
+.gradino:nth-child(1) { order: 2; }
+.gradino:nth-child(2) { order: 1; }
+.gradino:nth-child(3) { order: 3; }
+
+.posto1 .base { height: 5rem; }
+.posto2 .base { height: 3.5rem; }
+.posto3 .base { height: 2.5rem; }
+
+.coppa {
+  width: 3rem;
+  height: 3rem;
+  fill: currentColor;
+}
+
+.posto1 .coppa { color: #d4a017; width: 4rem; height: 4rem; }
+.posto2 .coppa { color: #9aa0a6; }
+.posto3 .coppa { color: #b0713a; }

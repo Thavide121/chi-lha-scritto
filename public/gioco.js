@@ -12,8 +12,11 @@ const mioId = sessionStorage.id;
 // ---------- Cosa ricorda il browser ----------
 let codice = sessionStorage.codice || '';
 let sonoHost = false;
+let mioNome = '';
+let durata = 10;
 let miaScelta = null;
 let ultimoTurno = 0;
+let turnoMostrato = 0;               // ultimo turno di cui ho visto la soluzione
 let messaggiPerAutore = new Map(); // solo l'host: messaggi non ancora usati
 let autori = [];                   // solo l'host: nomi tra cui votare
 
@@ -25,6 +28,8 @@ function tornaAlMenu(avviso = '') {
   sonoHost = false;
   miaScelta = null;
   ultimoTurno = 0;
+  turnoMostrato = 0;
+  $('dialogSoluzione').close();
   messaggiPerAutore = new Map();
   autori = [];
   $('file').value = '';
@@ -40,6 +45,7 @@ function dopoIngresso(risposta) {
 
   codice = sessionStorage.codice = risposta.codice;
   sonoHost = risposta.host;
+  mioNome = risposta.nome;
   miaScelta = risposta.voto;
   $('errore').textContent = '';
   $('menu').hidden = true;
@@ -47,7 +53,8 @@ function dopoIngresso(risposta) {
 }
 
 $('crea').onclick = () => {
-  socket.emit('crea', { nome: $('nome').value, id: mioId }, dopoIngresso);
+  const scelta = Number(document.querySelector('input[name=durata]:checked').value);
+  socket.emit('crea', { nome: $('nome').value, id: mioId, durata: scelta }, dopoIngresso);
 };
 
 $('entra').onclick = () => {
@@ -75,6 +82,13 @@ $('file').onchange = async evento => {
   if (autori.length < 2) {
     messaggiPerAutore.clear();
     $('errore').textContent = 'Servono messaggi di almeno due persone. Controlla il file.';
+    return;
+  }
+  let totale = 0;
+  for (const testi of messaggiPerAutore.values()) totale += testi.length;
+  if (totale < durata) {
+    messaggiPerAutore.clear();
+    $('errore').textContent = `La chat ha solo ${totale} messaggi adatti, ne servono ${durata}.`;
     return;
   }
   $('errore').textContent = '';
@@ -119,7 +133,6 @@ function disegnaOpzioni(turno) {
     return pulsante;
   });
   $('opzioni').replaceChildren(...pulsanti);
-  $('soluzione').textContent = turno.aperto ? '' : `L’ha scritto ${turno.autore}.`;
 }
 
 function disegnaClassifica(classifica, turno) {
@@ -127,6 +140,7 @@ function disegnaClassifica(classifica, turno) {
     let testo = `${giocatore.nome}: ${giocatore.punti} punti`;
     if (turno?.aperto && giocatore.haVotato) testo += ' (ha votato)';
     if (turno && !turno.aperto && giocatore.guadagno) testo += ` (+${giocatore.guadagno})`;
+    if (giocatore.streak >= 2) testo += ` 🔥${giocatore.streak}`;
     if (!giocatore.online) testo += ' (disconnesso)';
 
     const riga = document.createElement('li');
@@ -136,9 +150,75 @@ function disegnaClassifica(classifica, turno) {
   $('classifica').replaceChildren(...righe);
 }
 
+// ---------- Finestra della soluzione ----------
+
+function aggiornaDialog(turno) {
+  const dialog = $('dialogSoluzione');
+
+  // mentre si vota la finestra resta chiusa
+  if (!turno || turno.aperto) {
+    dialog.close();
+    return;
+  }
+
+  $('soluzione').textContent = `L’ha scritto ${turno.autore}`;
+  $('attesa').hidden = sonoHost;
+  $('prossima').hidden = !sonoHost;
+  // dopo l'ultimo turno si va al podio; senza chat caricata si può solo chiudere
+  if (turno.ultimo) $('prossima').textContent = 'Vai al podio';
+  else $('prossima').textContent = messaggiPerAutore.size > 0 ? 'Prossima' : 'Chiudi';
+
+  // la apro una volta sola per ogni turno
+  if (turno.numero !== turnoMostrato) {
+    turnoMostrato = turno.numero;
+    dialog.showModal();
+  }
+}
+
+$('prossima').onclick = () => {
+  const azione = $('prossima').textContent;
+  $('dialogSoluzione').close();
+  if (azione === 'Prossima') $('prossimo').click();
+  if (azione === 'Vai al podio') socket.emit('mostraPodio');
+};
+
+$('esciDialog').onclick = () => $('esci').click();
+
+// il tasto Esc non deve chiudere la finestra
+$('dialogSoluzione').oncancel = evento => evento.preventDefault();
+
+// ---------- Podio ----------
+
+// 1 + quanti giocatori hanno più punti: a pari punti, stessa posizione
+function posizione(giocatore, classifica) {
+  return 1 + classifica.filter(altro => altro.punti > giocatore.punti).length;
+}
+
+function disegnaPodio(classifica) {
+  const gradini = classifica.slice(0, 3).map(giocatore => {
+    const posto = posizione(giocatore, classifica);
+    const gradino = document.createElement('div');
+    gradino.className = 'gradino posto' + posto;
+    gradino.innerHTML = '<svg class="coppa"><use href="#coppa"/></svg><strong></strong><span></span><div class="base"></div>';
+    // il nome va inserito come testo, mai come HTML
+    gradino.querySelector('strong').textContent = giocatore.nome;
+    gradino.querySelector('span').textContent = giocatore.punti + ' punti';
+    gradino.querySelector('.base').textContent = posto + '°';
+    return gradino;
+  });
+  $('podio').replaceChildren(...gradini);
+
+  const io = classifica.find(giocatore => giocatore.nome === mioNome);
+  $('miaPosizione').textContent = io
+    ? `Sei arrivato ${posizione(io, classifica)}° su ${classifica.length}`
+    : '';
+}
+
 // ---------- Messaggi ricevuti dal server ----------
 
-socket.on('stato', ({ codice, classifica, turno }) => {
+socket.on('stato', stato => {
+  const { codice, classifica, turno, finita } = stato;
+  durata = stato.durata;
   // è iniziato un turno nuovo: azzero la mia scelta
   if (turno && turno.numero !== ultimoTurno) {
     ultimoTurno = turno.numero;
@@ -156,11 +236,19 @@ socket.on('stato', ({ codice, classifica, turno }) => {
   $('turno').hidden = !turno;
 
   if (turno) {
-    $('numeroTurno').textContent = 'Messaggio ' + turno.numero;
+    $('numeroTurno').textContent = `Messaggio ${turno.numero} di ${durata}`;
     $('messaggio').textContent = turno.testo;
     disegnaOpzioni(turno);
   }
   disegnaClassifica(classifica, turno);
+  aggiornaDialog(finita ? null : turno);
+
+  // a partita finita restano solo podio e classifica
+  $('finale').hidden = !finita;
+  if (finita) {
+    for (const id of ['caricamento', 'turno', 'prossimo', 'rivela']) $(id).hidden = true;
+    disegnaPodio(classifica);
+  }
 });
 
 socket.on('chiusa', () => tornaAlMenu('L’host ha chiuso la stanza.'));

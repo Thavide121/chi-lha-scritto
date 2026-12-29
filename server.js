@@ -41,6 +41,7 @@ function aggiornaTutti(stanza) {
       nome: giocatore.nome,
       punti: giocatore.punti,
       guadagno: giocatore.guadagno,
+      streak: giocatore.streak,
       online: giocatore.online,
       haVotato: giocatore.voto !== null
     }))
@@ -50,6 +51,7 @@ function aggiornaTutti(stanza) {
   if (stanza.turno) {
     turno = {
       numero: stanza.numeroTurno,
+      ultimo: stanza.numeroTurno >= stanza.durata,
       testo: stanza.turno.testo,
       opzioni: stanza.turno.opzioni,
       aperto: stanza.turno.aperto,
@@ -58,10 +60,21 @@ function aggiornaTutti(stanza) {
     };
   }
 
-  io.to(stanza.codice).emit('stato', { codice: stanza.codice, classifica, turno });
+  io.to(stanza.codice).emit('stato', {
+    codice: stanza.codice,
+    durata: stanza.durata,
+    finita: stanza.finita,
+    classifica,
+    turno
+  });
 }
 
 // ---------- Regole del gioco ----------
+
+// streak: +20 dalla seconda risposta giusta di fila, fino a un massimo di +100
+function bonusStreak(streak) {
+  return Math.min(100, 20 * (streak - 1));
+}
 
 // 100 punti, più un bonus fino a 50 che si azzera in 20 secondi
 function calcolaPunti(millisecondiImpiegati) {
@@ -76,8 +89,13 @@ function chiudiTurno(stanza) {
 
   for (const giocatore of stanza.giocatori.values()) {
     if (giocatore.voto === turno.autore) {
-      giocatore.guadagno = calcolaPunti(giocatore.oraVoto - turno.oraInizio);
+      giocatore.streak++;
+      giocatore.guadagno = calcolaPunti(giocatore.oraVoto - turno.oraInizio)
+        + bonusStreak(giocatore.streak);
       giocatore.punti += giocatore.guadagno;
+    } else {
+      // risposta sbagliata o non data: la streak riparte da zero
+      giocatore.streak = 0;
     }
   }
   aggiornaTutti(stanza);
@@ -123,7 +141,7 @@ io.on('connection', socket => {
         .some(altro => altro.nome.toLowerCase() === nome.toLowerCase());
       if (nomeGiaPreso) return rispondi({ errore: 'Questo nome è già preso.' });
 
-      giocatore = { nome, punti: 0, guadagno: 0, voto: null, oraVoto: 0 };
+      giocatore = { nome, punti: 0, guadagno: 0, streak: 0, voto: null, oraVoto: 0 };
       stanza.giocatori.set(idGiocatore, giocatore);
     }
 
@@ -134,7 +152,7 @@ io.on('connection', socket => {
     clearTimeout(stanza.timer);
     socket.join(stanza.codice);
 
-    rispondi({ codice: stanza.codice, host: stanza.host === mioId, voto: giocatore.voto });
+    rispondi({ codice: stanza.codice, nome: giocatore.nome, host: stanza.host === mioId, voto: giocatore.voto });
     aggiornaTutti(stanza);
   }
 
@@ -149,7 +167,9 @@ io.on('connection', socket => {
       host: id,
       giocatori: new Map(),
       turno: null,
-      numeroTurno: 0
+      numeroTurno: 0,
+      durata: [10, 15, 20].includes(dati.durata) ? dati.durata : 10,
+      finita: false
     };
     stanze.set(stanza.codice, stanza);
     faiEntrare(stanza, id, nome, rispondi);
@@ -165,7 +185,7 @@ io.on('connection', socket => {
 
   // l'host lancia un nuovo messaggio da indovinare
   socket.on('nuovoTurno', dati => {
-    if (!sonoHost() || miaStanza.turno?.aperto || !Array.isArray(dati?.opzioni)) return;
+    if (!sonoHost() || miaStanza.turno?.aperto || miaStanza.numeroTurno >= miaStanza.durata || !Array.isArray(dati?.opzioni)) return;
 
     miaStanza.turno = {
       testo: pulisci(dati.testo, 500),
@@ -198,6 +218,14 @@ io.on('connection', socket => {
 
   socket.on('rivela', () => {
     if (sonoHost()) chiudiTurno(miaStanza);
+  });
+
+  // dopo l'ultimo turno l'host mostra il podio a tutti
+  socket.on('mostraPodio', () => {
+    if (!sonoHost() || miaStanza.turno?.aperto) return;
+    if (miaStanza.numeroTurno < miaStanza.durata) return;
+    miaStanza.finita = true;
+    aggiornaTutti(miaStanza);
   });
 
   socket.on('esci', () => {

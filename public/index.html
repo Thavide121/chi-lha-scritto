@@ -14,6 +14,12 @@
   <!-- schermata 1: menu principale -->
   <section id="menu">
     <input type="text" id="nome" maxlength="20" placeholder="Il tuo nome">
+    <fieldset>
+      <legend>Durata della partita (messaggi)</legend>
+      <label><input type="radio" name="durata" value="10" checked> 10</label>
+      <label><input type="radio" name="durata" value="15"> 15</label>
+      <label><input type="radio" name="durata" value="20"> 20</label>
+    </fieldset>
     <button id="crea">Crea una stanza</button>
     <p>Oppure entra con un codice:</p>
     <input type="text" id="codice" maxlength="4" placeholder="Codice stanza">
@@ -35,16 +41,35 @@
       <div id="numeroTurno"></div>
       <div class="bolla" id="messaggio"></div>
       <div id="opzioni"></div>
-      <p id="soluzione" aria-live="polite"></p>
     </div>
 
     <button id="rivela" hidden>Rivela subito</button>
     <button id="prossimo" hidden>Nuovo messaggio</button>
 
+    <div id="finale" hidden>
+      <!-- disegno della coppa, riusato nel podio -->
+      <svg width="0" height="0" aria-hidden="true">
+        <symbol id="coppa" viewBox="0 0 48 48">
+          <path d="M13 6h22v12a11 11 0 0 1-22 0z M21 28h6v8h-6z M14 36h20v6H14z"/>
+          <path d="M13 10H6v3a9 9 0 0 0 9 9 M35 10h7v3a9 9 0 0 1-9 9" fill="none" stroke="currentColor" stroke-width="3"/>
+        </symbol>
+      </svg>
+      <p id="miaPosizione"></p>
+      <div id="podio"></div>
+    </div>
+
     <h2>Classifica</h2>
     <ol id="classifica"></ol>
     <button id="esci">Esci dalla stanza</button>
   </section>
+
+  <!-- finestra con la soluzione, a fine turno -->
+  <dialog id="dialogSoluzione">
+    <p id="soluzione"></p>
+    <p id="attesa">In attesa dell’host…</p>
+    <button id="prossima">Prossima</button>
+    <button id="esciDialog">Esci dalla stanza</button>
+  </dialog>
 </main>
 
 <!-- l'ordine conta: gioco.js usa le funzioni degli altri due -->
