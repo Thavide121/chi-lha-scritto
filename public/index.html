@@ -1,140 +1,55 @@
 <!doctype html>
 <html lang="it">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chi l’ha scritto?</title>
-<style>
-:root{color-scheme:light;--bg:#dfe8ff;--fg:#17153b;--bolla:#fff;--acc:#4a2fe0;--su:#fff}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#17153b;--fg:#eef0ff;--bolla:#2b2866;--acc:#b9aaff;--su:#17153b}}
-body{margin:0;background:var(--bg);color:var(--fg);font:500 1.05rem/1.5 system-ui,sans-serif}
-main{max-width:34rem;margin:auto;padding:1.5rem 1.2rem}
-h1{font-size:2.4rem;line-height:1;margin:0 0 1.2rem}
-[hidden]{display:none!important}
-button,.file,input[type=text]{font:700 1.05rem inherit;font-family:inherit;border-radius:2rem;padding:.9rem 1.3rem;margin:.3rem .3rem 0 0;border:2px solid var(--acc)}
-button,.file{background:var(--acc);color:var(--su);cursor:pointer;display:inline-block}
-button:disabled{opacity:.5;cursor:default}
-button.scelto{opacity:1;outline:3px solid var(--fg)}
-input[type=text]{background:var(--bolla);color:var(--fg);width:100%;box-sizing:border-box}
-input[type=file]{position:absolute;opacity:0;width:1px}
-input:focus-visible+.file,button:focus-visible{outline:3px solid var(--fg)}
-.bolla{background:var(--bolla);border-radius:1.5rem 1.5rem 1.5rem .2rem;padding:1.3rem;margin:1rem 0;font-size:1.4rem;white-space:pre-wrap;overflow-wrap:anywhere}
-li{padding:.2rem 0}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chi l’ha scritto?</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
-<h1>Chi l’ha scritto?</h1>
-<p id="errore" role="alert"></p>
-<section id="ingresso">
-<input type="text" id="nome" maxlength="20" placeholder="Il tuo nome">
-<button id="crea">Crea una stanza</button>
-<p>Oppure entra con un codice:</p>
-<input type="text" id="codice" maxlength="4" placeholder="Codice stanza">
-<button id="entra">Entra</button>
-</section>
-<section id="stanza" hidden>
-<p>Stanza <strong id="cod"></strong></p>
-<div id="caricamento" hidden>
-<p>Carica il .txt della chat esportata da WhatsApp.</p>
-<input type="file" id="file" accept=".txt,text/plain"><label class="file" for="file">Carica la chat</label>
-</div>
-<div id="turno" hidden>
-<div id="giro"></div>
-<div class="bolla" id="testo"></div>
-<div id="opzioni"></div>
-<p id="esito" aria-live="polite"></p>
-</div>
-<button id="rivela" hidden>Rivela subito</button>
-<button id="prossimo" hidden>Nuovo messaggio</button>
-<h2>Classifica</h2>
-<ol id="classifica"></ol>
-</section>
+  <h1>Chi l’ha scritto?</h1>
+  <p id="errore" role="alert"></p>
+
+  <!-- schermata 1: menu principale -->
+  <section id="menu">
+    <input type="text" id="nome" maxlength="20" placeholder="Il tuo nome">
+    <button id="crea">Crea una stanza</button>
+    <p>Oppure entra con un codice:</p>
+    <input type="text" id="codice" maxlength="4" placeholder="Codice stanza">
+    <button id="entra">Entra</button>
+  </section>
+
+  <!-- schermata 2: la stanza -->
+  <section id="stanza" hidden>
+    <p>Stanza <strong id="codiceStanza"></strong></p>
+
+    <!-- solo per l'host -->
+    <div id="caricamento" hidden>
+      <p>Carica il .txt della chat esportata da WhatsApp.</p>
+      <input type="file" id="file" accept=".txt,text/plain">
+      <label class="pulsante" for="file">Carica la chat</label>
+    </div>
+
+    <div id="turno" hidden>
+      <div id="numeroTurno"></div>
+      <div class="bolla" id="messaggio"></div>
+      <div id="opzioni"></div>
+      <p id="soluzione" aria-live="polite"></p>
+    </div>
+
+    <button id="rivela" hidden>Rivela subito</button>
+    <button id="prossimo" hidden>Nuovo messaggio</button>
+
+    <h2>Classifica</h2>
+    <ol id="classifica"></ol>
+    <button id="esci">Esci dalla stanza</button>
+  </section>
 </main>
+
+<!-- l'ordine conta: gioco.js usa le funzioni degli altri due -->
 <script src="/socket.io/socket.io.js"></script>
-<script>
-const $=id=>document.getElementById(id);
-const socket=io();
-const mioId=sessionStorage.id||(sessionStorage.id=Math.random().toString(36).slice(2)+Date.now().toString(36));
-let codice=sessionStorage.codice||'', host=false, scelta=null, turno=0;
-let perAutore=new Map(), autori=[];
-
-const inizio=/^\[?(\d{1,2}\/\d{1,2}\/\d{2,4}),? (\d{1,2}[:.]\d{2}(?:[:.]\d{2})?)\]?(?: -)? (.*)$/;
-const scarta=/https?:\/\/|<Media|file multimediale|(immagine|video|audio|GIF|sticker|documento) (omess|non inclus)|(Questo|Hai eliminato questo) messaggio|crittografat|<allegato/i;
-
-function leggiChat(t){
-  const out=[];let u=null;
-  for(const r of t.replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g,'').split(/\r?\n/)){
-    const m=r.match(inizio);
-    if(m){const p=m[3].match(/^([^:]+): (.*)$/);u=p?{autore:p[1],testo:p[2]}:null;if(u)out.push(u)}
-    else if(u)u.testo+='\n'+r;
-  }
-  return out;
-}
-$('file').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;
-  perAutore=new Map();
-  for(const m of leggiChat(await f.text())){
-    const testo=m.testo.replace(/<Questo messaggio è stato modificato>/,'').trim();
-    if(scarta.test(testo)||testo.split(/\s+/).length<5||testo.length>500)continue;
-    if(!perAutore.has(m.autore))perAutore.set(m.autore,[]);
-    perAutore.get(m.autore).push(testo);
-  }
-  autori=[...perAutore.keys()].sort();
-  if(autori.length<2){perAutore.clear();$('errore').textContent='Servono messaggi di almeno due persone. Controlla il file.';return}
-  $('errore').textContent='';$('caricamento').hidden=true;$('prossimo').hidden=false;
-};
-
-const caso=a=>a[Math.floor(Math.random()*a.length)];
-$('prossimo').onclick=()=>{
-  if(!perAutore.size){$('errore').textContent='Messaggi finiti: partita conclusa.';return}
-  const autore=caso([...perAutore.keys()]), lista=perAutore.get(autore);
-  const testo=lista.splice(Math.floor(Math.random()*lista.length),1)[0];
-  if(!lista.length)perAutore.delete(autore);
-  socket.emit('round',{testo,autore,opzioni:autori});
-};
-$('rivela').onclick=()=>socket.emit('rivela');
-
-function risposta(r){
-  if(r.errore){$('errore').textContent=r.errore;codice='';delete sessionStorage.codice;$('ingresso').hidden=false;$('stanza').hidden=true;return}
-  codice=sessionStorage.codice=r.codice;host=r.host;scelta=r.voto;
-  $('errore').textContent='';$('ingresso').hidden=true;$('stanza').hidden=false;
-}
-$('crea').onclick=()=>socket.emit('crea',{nome:$('nome').value,id:mioId},risposta);
-$('entra').onclick=()=>socket.emit('entra',{codice:$('codice').value,nome:$('nome').value,id:mioId},risposta);
-// rientra da solo dopo un blocco schermo o un ricaricamento
-socket.on('connect',()=>{if(codice)socket.emit('entra',{codice,id:mioId},risposta)});
-
-socket.on('stato',s=>{
-  const r=s.round;
-  $('cod').textContent=s.codice;
-  if(r&&r.n!==turno){turno=r.n;if(r.aperto&&!s.giocatori.some(g=>g.votato))scelta=null}
-  $('caricamento').hidden=!host||perAutore.size>0;
-  $('prossimo').hidden=!host||!perAutore.size||!!r?.aperto;
-  $('rivela').hidden=!host||!r?.aperto;
-  $('turno').hidden=!r;
-  if(r){
-    $('giro').textContent='Messaggio '+r.n;
-    $('testo').textContent=r.testo;
-    disegnaOpzioni(r);
-  }
-  $('classifica').replaceChildren(...s.giocatori.map(g=>{
-    const li=document.createElement('li');
-    li.textContent=`${g.nome}: ${g.punti} punti`+(!r?'':r.aperto?(g.votato?' (ha votato)':''):g.guadagno?` (+${g.guadagno})`:'')+(g.online?'':' (disconnesso)');
-    return li;
-  }));
-});
-function disegnaOpzioni(r){
-  $('opzioni').replaceChildren(...r.opzioni.map(o=>{
-    const b=document.createElement('button');
-    b.textContent=o;
-    b.disabled=!r.aperto||scelta!==null;
-    if(o===scelta)b.className='scelto';
-    b.onclick=()=>{scelta=o;socket.emit('vota',o);disegnaOpzioni(r)};
-    return b;
-  }));
-  $('esito').textContent=r.aperto?'':`L’ha scritto ${r.autore}.`;
-}
-</script>
+<script src="chat.js"></script>
+<script src="gioco.js"></script>
 </body>
 </html>

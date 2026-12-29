@@ -1,0 +1,104 @@
+/* colori: tema chiaro */
+:root {
+  color-scheme: light;
+  --sfondo: #dfe8ff;
+  --testo: #17153b;
+  --bolla: #fff;
+  --accento: #4a2fe0;
+  --su-accento: #fff;
+}
+
+/* colori: tema scuro */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --sfondo: #17153b;
+    --testo: #eef0ff;
+    --bolla: #2b2866;
+    --accento: #b9aaff;
+    --su-accento: #17153b;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--sfondo);
+  color: var(--testo);
+  font: 500 1.05rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 34rem;
+  margin: auto;
+  padding: 1.5rem 1.2rem;
+}
+
+h1 {
+  font-size: 2.4rem;
+  line-height: 1;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* pulsanti e caselle di testo */
+button,
+.pulsante,
+input[type=text] {
+  font: inherit;
+  font-weight: 700;
+  border: 2px solid var(--accento);
+  border-radius: 2rem;
+  padding: 0.9rem 1.3rem;
+  margin: 0.3rem 0.3rem 0 0;
+}
+
+button,
+.pulsante {
+  display: inline-block;
+  background: var(--accento);
+  color: var(--su-accento);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* la risposta che ho votato */
+button.scelto {
+  opacity: 1;
+  outline: 3px solid var(--testo);
+}
+
+input[type=text] {
+  box-sizing: border-box;
+  width: 100%;
+  background: var(--bolla);
+  color: var(--testo);
+}
+
+/* il selettore file è nascosto: si clicca l'etichetta */
+input[type=file] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+}
+
+input:focus-visible + .pulsante,
+button:focus-visible {
+  outline: 3px solid var(--testo);
+}
+
+/* il messaggio da indovinare */
+.bolla {
+  background: var(--bolla);
+  border-radius: 1.5rem 1.5rem 1.5rem 0.2rem;
+  padding: 1.3rem;
+  margin: 1rem 0;
+  font-size: 1.4rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -1,3 +1,4 @@
+// SERVER: tiene le stanze, raccoglie i voti e assegna i punti
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -6,117 +7,230 @@ const app = express();
 app.use(express.static(__dirname + '/public'));
 const server = http.createServer(app);
 const io = new Server(server);
+
+// tutte le stanze aperte: codice -> stanza
 const stanze = new Map();
 
-const pulisci = (v, max) => String(v ?? '').trim().slice(0, max);
+// ---------- Funzioni di supporto ----------
+
+// trasforma un valore ricevuto dal browser in un testo di lunghezza limitata
+function pulisci(valore, lunghezzaMassima) {
+  return String(valore ?? '').trim().slice(0, lunghezzaMassima);
+}
 
 function nuovoCodice() {
   const lettere = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  let c;
-  do c = Array.from({ length: 4 }, () => lettere[Math.floor(Math.random() * lettere.length)]).join('');
-  while (stanze.has(c));
-  return c;
+  let codice;
+  do {
+    codice = '';
+    for (let i = 0; i < 4; i++) {
+      codice += lettere[Math.floor(Math.random() * lettere.length)];
+    }
+  } while (stanze.has(codice));
+  return codice;
 }
 
-// quello che vedono tutti: l'autore resta segreto finché il turno è aperto
-function invia(s) {
-  const r = s.round;
-  io.to(s.codice).emit('stato', {
-    codice: s.codice,
-    giocatori: [...s.giocatori.values()]
-      .map(g => ({ nome: g.nome, punti: g.punti, guadagno: g.guadagno, online: g.online, votato: g.voto !== null }))
-      .sort((a, b) => b.punti - a.punti),
-    round: r && { n: s.n, testo: r.testo, opzioni: r.opzioni, aperto: r.aperto, autore: r.aperto ? null : r.autore }
-  });
+function giocatoriOnline(stanza) {
+  return [...stanza.giocatori.values()].filter(giocatore => giocatore.online);
 }
 
-function chiudi(s) {
-  if (!s.round?.aperto) return;
-  s.round.aperto = false;
-  for (const g of s.giocatori.values()) {
-    if (g.voto !== s.round.autore) continue;
-    // 100 punti, più un bonus fino a 50 che si azzera in 20 secondi
-    g.guadagno = 100 + Math.max(0, Math.round(50 * (1 - (g.quando - s.round.inizio) / 20000)));
-    g.punti += g.guadagno;
+// manda a tutti la situazione aggiornata della stanza
+function aggiornaTutti(stanza) {
+  const classifica = [...stanza.giocatori.values()]
+    .map(giocatore => ({
+      nome: giocatore.nome,
+      punti: giocatore.punti,
+      guadagno: giocatore.guadagno,
+      online: giocatore.online,
+      haVotato: giocatore.voto !== null
+    }))
+    .sort((a, b) => b.punti - a.punti);
+
+  let turno = null;
+  if (stanza.turno) {
+    turno = {
+      numero: stanza.numeroTurno,
+      testo: stanza.turno.testo,
+      opzioni: stanza.turno.opzioni,
+      aperto: stanza.turno.aperto,
+      // l'autore resta segreto finché si vota
+      autore: stanza.turno.aperto ? null : stanza.turno.autore
+    };
   }
-  invia(s);
+
+  io.to(stanza.codice).emit('stato', { codice: stanza.codice, classifica, turno });
 }
 
-function chiudiSeTuttiHannoVotato(s) {
-  const online = [...s.giocatori.values()].filter(g => g.online);
-  if (online.length && online.every(g => g.voto !== null)) chiudi(s);
+// ---------- Regole del gioco ----------
+
+// 100 punti, più un bonus fino a 50 che si azzera in 20 secondi
+function calcolaPunti(millisecondiImpiegati) {
+  const bonus = Math.round(50 * (1 - millisecondiImpiegati / 20000));
+  return 100 + Math.max(0, bonus);
 }
+
+function chiudiTurno(stanza) {
+  const turno = stanza.turno;
+  if (!turno || !turno.aperto) return;
+  turno.aperto = false;
+
+  for (const giocatore of stanza.giocatori.values()) {
+    if (giocatore.voto === turno.autore) {
+      giocatore.guadagno = calcolaPunti(giocatore.oraVoto - turno.oraInizio);
+      giocatore.punti += giocatore.guadagno;
+    }
+  }
+  aggiornaTutti(stanza);
+}
+
+function chiudiSeTuttiHannoVotato(stanza) {
+  const online = giocatoriOnline(stanza);
+  if (online.length > 0 && online.every(giocatore => giocatore.voto !== null)) {
+    chiudiTurno(stanza);
+  }
+}
+
+// una stanza senza nessuno online viene cancellata dopo 10 minuti
+function programmaCancellazione(stanza) {
+  if (giocatoriOnline(stanza).length > 0) return;
+  clearTimeout(stanza.timer);
+  stanza.timer = setTimeout(() => stanze.delete(stanza.codice), 10 * 60 * 1000);
+}
+
+// ---------- Messaggi ricevuti dai browser ----------
 
 io.on('connection', socket => {
-  let s = null, id = null;
+  // chi è questo browser e in quale stanza si trova
+  let mioId = null;
+  let miaStanza = null;
 
-  function entra(stanza, idGiocatore, nome, rispondi) {
-    let g = stanza.giocatori.get(idGiocatore);
-    if (!g) {
-      if (!nome) return rispondi({ errore: 'Scrivi il tuo nome.' });
-      if ([...stanza.giocatori.values()].some(x => x.nome.toLowerCase() === nome.toLowerCase()))
-        return rispondi({ errore: 'Questo nome è già preso.' });
-      g = { nome, punti: 0, guadagno: 0, voto: null, quando: 0 };
-      stanza.giocatori.set(idGiocatore, g);
-    }
-    s = stanza;
-    id = idGiocatore;
-    g.online = true;
-    g.socket = socket.id;
-    clearTimeout(s.timer);
-    socket.join(s.codice);
-    rispondi({ codice: s.codice, host: s.host === id, voto: g.voto });
-    invia(s);
+  // vero solo se sono ancora dentro una stanza esistente
+  function sonoInStanza() {
+    return miaStanza !== null && stanze.has(miaStanza.codice);
   }
 
-  socket.on('crea', (d, rispondi) => {
-    const nome = pulisci(d?.nome, 20), gid = pulisci(d?.id, 40);
-    if (!nome || !gid || typeof rispondi !== 'function') return rispondi?.({ errore: 'Scrivi il tuo nome.' });
-    const stanza = { codice: nuovoCodice(), host: gid, giocatori: new Map(), round: null, n: 0 };
-    stanze.set(stanza.codice, stanza);
-    entra(stanza, gid, nome, rispondi);
-  });
+  function sonoHost() {
+    return sonoInStanza() && miaStanza.host === mioId;
+  }
 
-  socket.on('entra', (d, rispondi) => {
+  function faiEntrare(stanza, idGiocatore, nome, rispondi) {
+    let giocatore = stanza.giocatori.get(idGiocatore);
+
+    // giocatore nuovo (se invece esiste già, sta rientrando)
+    if (!giocatore) {
+      if (!nome) return rispondi({ errore: 'Scrivi il tuo nome.' });
+      const nomeGiaPreso = [...stanza.giocatori.values()]
+        .some(altro => altro.nome.toLowerCase() === nome.toLowerCase());
+      if (nomeGiaPreso) return rispondi({ errore: 'Questo nome è già preso.' });
+
+      giocatore = { nome, punti: 0, guadagno: 0, voto: null, oraVoto: 0 };
+      stanza.giocatori.set(idGiocatore, giocatore);
+    }
+
+    giocatore.online = true;
+    giocatore.socket = socket.id;
+    mioId = idGiocatore;
+    miaStanza = stanza;
+    clearTimeout(stanza.timer);
+    socket.join(stanza.codice);
+
+    rispondi({ codice: stanza.codice, host: stanza.host === mioId, voto: giocatore.voto });
+    aggiornaTutti(stanza);
+  }
+
+  socket.on('crea', (dati, rispondi) => {
     if (typeof rispondi !== 'function') return;
-    const stanza = stanze.get(pulisci(d?.codice, 4).toUpperCase());
-    const gid = pulisci(d?.id, 40);
-    if (!stanza || !gid) return rispondi({ errore: 'Stanza non trovata.' });
-    entra(stanza, gid, pulisci(d?.nome, 20), rispondi);
+    const nome = pulisci(dati?.nome, 20);
+    const id = pulisci(dati?.id, 40);
+    if (!nome || !id) return rispondi({ errore: 'Scrivi il tuo nome.' });
+
+    const stanza = {
+      codice: nuovoCodice(),
+      host: id,
+      giocatori: new Map(),
+      turno: null,
+      numeroTurno: 0
+    };
+    stanze.set(stanza.codice, stanza);
+    faiEntrare(stanza, id, nome, rispondi);
   });
 
-  socket.on('round', d => {
-    if (!s || s.host !== id || s.round?.aperto || !Array.isArray(d?.opzioni)) return;
-    s.round = {
-      testo: pulisci(d.testo, 500),
-      autore: pulisci(d.autore, 60),
-      opzioni: d.opzioni.slice(0, 100).map(o => pulisci(o, 60)),
-      inizio: Date.now(),
+  socket.on('entra', (dati, rispondi) => {
+    if (typeof rispondi !== 'function') return;
+    const stanza = stanze.get(pulisci(dati?.codice, 4).toUpperCase());
+    const id = pulisci(dati?.id, 40);
+    if (!stanza || !id) return rispondi({ errore: 'Stanza non trovata.' });
+    faiEntrare(stanza, id, pulisci(dati?.nome, 20), rispondi);
+  });
+
+  // l'host lancia un nuovo messaggio da indovinare
+  socket.on('nuovoTurno', dati => {
+    if (!sonoHost() || miaStanza.turno?.aperto || !Array.isArray(dati?.opzioni)) return;
+
+    miaStanza.turno = {
+      testo: pulisci(dati.testo, 500),
+      autore: pulisci(dati.autore, 60),
+      opzioni: dati.opzioni.slice(0, 100).map(opzione => pulisci(opzione, 60)),
+      oraInizio: Date.now(),
       aperto: true
     };
-    s.n++;
-    for (const g of s.giocatori.values()) { g.voto = null; g.guadagno = 0; }
-    invia(s);
+    miaStanza.numeroTurno++;
+
+    for (const giocatore of miaStanza.giocatori.values()) {
+      giocatore.voto = null;
+      giocatore.guadagno = 0;
+    }
+    aggiornaTutti(miaStanza);
   });
 
   socket.on('vota', scelta => {
-    const g = s?.giocatori.get(id);
-    if (!g || !s.round?.aperto || g.voto !== null || !s.round.opzioni.includes(scelta)) return;
-    g.voto = scelta;
-    g.quando = Date.now();
-    invia(s);
-    chiudiSeTuttiHannoVotato(s);
+    if (!sonoInStanza()) return;
+    const giocatore = miaStanza.giocatori.get(mioId);
+    const turno = miaStanza.turno;
+    if (!giocatore || !turno?.aperto) return;
+    if (giocatore.voto !== null || !turno.opzioni.includes(scelta)) return;
+
+    giocatore.voto = scelta;
+    giocatore.oraVoto = Date.now();
+    aggiornaTutti(miaStanza);
+    chiudiSeTuttiHannoVotato(miaStanza);
   });
 
-  socket.on('rivela', () => { if (s && s.host === id) chiudi(s); });
+  socket.on('rivela', () => {
+    if (sonoHost()) chiudiTurno(miaStanza);
+  });
 
+  socket.on('esci', () => {
+    if (!sonoInStanza()) return;
+    const stanza = miaStanza;
+    socket.leave(stanza.codice);
+    miaStanza = null;
+
+    // se esce l'host la stanza si chiude per tutti
+    if (stanza.host === mioId) {
+      io.to(stanza.codice).emit('chiusa');
+      io.socketsLeave(stanza.codice);
+      clearTimeout(stanza.timer);
+      stanze.delete(stanza.codice);
+      return;
+    }
+
+    stanza.giocatori.delete(mioId);
+    aggiornaTutti(stanza);
+    chiudiSeTuttiHannoVotato(stanza);
+    programmaCancellazione(stanza);
+  });
+
+  // connessione persa (schermo bloccato, pagina chiusa...)
   socket.on('disconnect', () => {
-    const g = s?.giocatori.get(id);
-    if (!g || g.socket !== socket.id) return;
-    g.online = false;
-    invia(s);
-    if ([...s.giocatori.values()].every(x => !x.online))
-      s.timer = setTimeout(() => stanze.delete(s.codice), 10 * 60 * 1000);
+    if (!sonoInStanza()) return;
+    const giocatore = miaStanza.giocatori.get(mioId);
+    // ignora se il giocatore è già rientrato con una nuova connessione
+    if (!giocatore || giocatore.socket !== socket.id) return;
+
+    giocatore.online = false;
+    aggiornaTutti(miaStanza);
+    programmaCancellazione(miaStanza);
   });
 });
 
